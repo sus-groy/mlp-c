@@ -3,14 +3,15 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <algorithm>
 
 #include "matrix.hpp"
 #include "dataset.hpp"
 #include "loss_functions.hpp"
 #include "activation_functions.hpp"
-#include "optimizers.hpp"
 
-typedef struct{
+
+struct NeuronLayer{
     int neuron_count;
     ActivationFunctType actvn_fn_type;
 
@@ -27,10 +28,11 @@ typedef struct{
     void activate(){
         this->neuron_outputs.apply_fn(get_actvn_fn(actvn_fn_type));
     }
-
-}NeuronLayer;
+};
 
 #define MAX_NUM_OF_LAYERS 50
+
+class Optimizer;
 
 struct NeuralNet{
     private:
@@ -51,28 +53,26 @@ struct NeuralNet{
     
     void add_layer(int neuron_count, ActivationFunctType actv_fn_type){
         
-        if(this->layers_count == 0){
-            this->layers_count = 1;
-        }
-        
         if(this->layers_count < MAX_NUM_OF_LAYERS){
             NeuronLayer &nl = layers[layers_count];
             nl = NeuronLayer();
             nl.neuron_count = neuron_count;
             max_neuron_cnt_in_a_lyr = neuron_count > max_neuron_cnt_in_a_lyr ? neuron_count : max_neuron_cnt_in_a_lyr; 
             nl.actvn_fn_type = actv_fn_type;
-            int prev_layer_neuron_cnt = this->layers_count - 1;
-            nl.weight_mtrx = FloatMatrix2D(neuron_count, prev_layer_neuron_cnt);
-            nl.weight_mtrx.fill_random_values();
-            nl.bias_mtrx = FloatMatrix2D(neuron_count, 1);
-            nl.bias_mtrx.clear_values();
+            if(layers_count > 0){
+                int prev_layer_neuron_cnt = this->layers[layers_count - 1].neuron_count;
+                nl.weight_mtrx = FloatMatrix2D(neuron_count, prev_layer_neuron_cnt);
+                nl.grad_weights = FloatMatrix2D(neuron_count, prev_layer_neuron_cnt);
+                this->total_parameters_count += neuron_count * (prev_layer_neuron_cnt + 1);
+                nl.weight_mtrx.fill_random_values();
+                nl.bias_mtrx = FloatMatrix2D(neuron_count, 1);
+                nl.bias_mtrx.clear_values();
+        
+                nl.grad_weights.clear_values();
+                nl.grad_biases = FloatMatrix2D(neuron_count, 1);
+                nl.grad_biases.clear_values();
+            }
     
-            nl.grad_weights = FloatMatrix2D(neuron_count, prev_layer_neuron_cnt);
-            nl.grad_weights.clear_values();
-            nl.grad_biases = FloatMatrix2D(neuron_count, 1);
-            nl.grad_biases.clear_values();
-    
-            this->total_parameters_count += neuron_count * (prev_layer_neuron_cnt + 1);
             this->layers_count++;
         }
         else{
@@ -81,34 +81,35 @@ struct NeuralNet{
         }
     }
 
+    void feed_input(FloatMatrix2D &true_labels){
+        this->layers[0].neuron_outputs = true_labels;
+    }
+
     void feed_input(Dataset &ds, int sample_number){
-        this->layers[0].neuron_outputs = this->layers[0].weight_mtrx * ds.input_vectors[sample_number] + this->layers[0].bias_mtrx;
-        this->layers[0].activate();
+        feed_input(ds.input_vectors[sample_number]);
     }
 
 
-    /* need to call feed_input(Dataset) before this operation */    
-    void fwd_pass(){
+    void fwd_pass(FloatMatrix2D &true_labels){
+        feed_input(true_labels);
 
-        int layers_cnt = this->layers_count;
-
-        for(int l = 1; l < layers_cnt - 1; l++){
+        for(int l = 1; l < layers_count; l++){
             this->layers[l].neuron_outputs = this->layers[l].weight_mtrx * this->layers[l - 1].neuron_outputs + this->layers[l].bias_mtrx;
             this->layers[l].activate();
         }
     }
 
-    void display_outputs(Dataset &ds, LossFuncType loss_func_type){
+    void fwd_pass(Dataset &ds, int sample_number){
+        fwd_pass(ds.input_vectors[sample_number]);        
+    }
+
+    void display_outputs(){
         std::cout << "Final layer neuron outputs: \n" << this->layers[layers_count - 1].neuron_outputs;
     }
-    
-    void display_loss(Dataset &ds, LossFuncType loss_func_type){
-        std::cout << "Loss calculated: " << get_loss_fn(loss_func_type)(ds, this->layers[layers_count - 1].neuron_outputs);
-    }
-    
+
     void back_prop(LossFuncType loss_func_type, Dataset &ds, int sample_number){
-        LossFunction loss_fn;
-        LossFuncSlopeAtPoint loss_fn_slope_wrt_a;
+        LossFunction loss_fn = get_loss_fn(loss_func_type);
+        LossFuncSlopeAtPoint loss_fn_slope_wrt_a = get_loss_slope_fn(loss_func_type);
                 
         FloatMatrix2D delta(max_neuron_cnt_in_a_lyr, 1);
         FloatMatrix2D gamma(max_neuron_cnt_in_a_lyr, 1);
@@ -117,7 +118,7 @@ struct NeuralNet{
         delta.clear_values();
 
         for(int i = 0; i < this->layers[layers_count - 1].neuron_count; i++)
-            delta[i,0] = loss_fn_slope_wrt_a(ds.get_outputs(sample_number)[i, 0], this->layers[layers_count - 1].neuron_outputs[i, 0]);
+            delta[i,0] = loss_fn_slope_wrt_a(ds.output_vectors[sample_number][i, 0], this->layers[layers_count - 1].neuron_outputs[i, 0]);
 
         for(int l = this->layers_count - 1; l >= 1; l--){
             ActivationDerivative actvn_drv = get_actvn_derv(this->layers[l].actvn_fn_type);
@@ -132,9 +133,7 @@ struct NeuralNet{
         }
     }
     
-    void optimiser_step(Optimizer &opt){
-        opt.gradient_descent((*this));
-    }
+    void optimiser_step(Optimizer &opt);
 
     void clear_gradients(){
         for(int l = 0; l < layers_count; l++){
@@ -150,30 +149,55 @@ struct NeuralNet{
         }
     }
 
-    void train(int epochs, Dataset &ds, LossFuncType loss_fn_type, int batch_size, Optimizer &opt){
-        if(batch_size > ds.sample_count)
-            throw std::runtime_error("Batch size can't be more than total number of samples in data set.\n");
+    void train(int epochs, Dataset &ds, LossFuncType loss_fn_type, int batch_size, Optimizer &opt, float acceptable_loss_threshold){
+        if(batch_size <= 0 || batch_size > ds.sample_count)
+            throw std::runtime_error("Batch size must be between 1 and total number of samples in data set.\n");
 
-        int curr_sample_start = 0;
         for(int ep = 0; ep < epochs; ep++){
+            std:: cout << "\nStarting epoch " << ep << std::endl;
+            // TODO: IMPLEMENT SHUFFLING OF SAMPLES
+            int total_samples = 0;
+            int correct_predictions = 0;
+            int batch_number = 0;
+            for(int curr_batch_start = 0; curr_batch_start < ds.sample_count; ){
+                
+                clear_gradients();
+                int s = 0;
+                float batch_loss = 0.0f;
 
-            clear_gradients();
-            int s = 0;
-            for(; s < batch_size; s++){
-                feed_input(ds, curr_sample_start + s);                
-                fwd_pass();
-                back_prop(loss_fn_type, ds, curr_sample_start + s);
+                int actual_batch_size = std::min(batch_size, ds.sample_count - curr_batch_start);
+
+                for(; s < actual_batch_size; s++){
+                    int sample_number = curr_batch_start + s;
+                    fwd_pass(ds, sample_number);    
+                    float sample_loss = get_loss_fn(loss_fn_type)(ds.output_vectors[sample_number], layers[layers_count - 1].neuron_outputs);
+                    if(sample_loss < acceptable_loss_threshold)
+                        correct_predictions++;
+                    batch_loss += sample_loss;
+                    back_prop(loss_fn_type, ds, curr_batch_start + s);
+                    total_samples++;
+                }
+
+                scale_gradients(1.0 / actual_batch_size);
+                optimiser_step(opt);
+
+                std::cout << "Results for epoch " << ep << ": ";
+                display_outputs();
+
+                batch_loss /= actual_batch_size;
+                std::cout << "\nMean loss for batch " << batch_number << " = " << batch_loss << std::endl;
+                curr_batch_start += s;
+                batch_number++;
             }
-            scale_gradients(1.0 / batch_size);
-            optimiser_step(opt);
-
-            std::cout << "Results for epoch " << ep << ": ";
-            display_outputs(ds, loss_fn_type);
-            display_loss(ds, loss_fn_type);
-            
-            curr_sample_start += s;
+            std::cout << "Accuracy at epoch " << ep << " = " << (100.0f * correct_predictions / total_samples) << "%\n";
         }
     }
+
+    FloatMatrix2D get_prediction(FloatMatrix2D &inputs){
+        fwd_pass(inputs);
+        return layers[layers_count - 1].neuron_outputs;
+    }
+
 };
 
 #endif

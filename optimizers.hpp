@@ -1,3 +1,6 @@
+#ifndef OPTIMIZER_IMPEMENTATION
+#define OPTIMIZER_IMPEMENTATION
+
 #include <iostream>
 #include "neural_net.hpp"
 
@@ -17,8 +20,10 @@ class PlainSGD: public Optimizer{
 
         }
         void gradient_descent(NeuralNet &net) override{
-            for(int l = 0; l < net.layers_count; l++)
-                net.layers[l].weight_mtrx -= learning_rate * net.layers[l].grad_weights;
+            for(int l = 0; l < net.layers_count; l++){
+                net.layers[l].weight_mtrx -= net.layers[l].grad_weights * learning_rate;
+                net.layers[l].bias_mtrx -= net.layers[l].grad_biases * learning_rate;
+            }
         }
 };
 
@@ -43,3 +48,9 @@ class Adam: public Optimizer{
 
         }
 };
+
+inline void NeuralNet::optimiser_step(Optimizer &opt){
+    opt.gradient_descent(*this);
+}
+
+#endif

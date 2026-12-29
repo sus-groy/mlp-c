@@ -8,17 +8,16 @@ float relu(float x){
     return x > 0? x : 0;
 }
 
-float relu_slope_wrt_x(float x){
-    return x > 0? 1 : 0;
+float relu_slope_wrt_x(float post_actvn_val){
+    return post_actvn_val > 0? 1 : 0;
 }
 
 float sigmoid(float x){
     return 1 / (1 + exp(-x));
 }
 
-float sigmoid_slope_wrt_x(float x){
-    float sigm = sigmoid(x);
-    return sigm * (1 - sigm);
+float sigmoid_slope_wrt_x(float post_actvn_val){
+    return post_actvn_val * (1 - post_actvn_val);
 }
 
 // void softmax(NeuronLayer &layer){
@@ -30,6 +29,8 @@ float sigmoid_slope_wrt_x(float x){
 //     for(int i = 0; i < layer.neuron_count; i++)
 //         set_val(layer.neuron_outputs, i, 0, 1 / get_val(layer.neuron_outputs, i, 0));
 // }
+
+#include <stdexcept>
 
 typedef enum{
     RELU = 0,

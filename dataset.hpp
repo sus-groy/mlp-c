@@ -10,7 +10,8 @@ typedef enum{
     OR = 0, 
     AND,
     NOT,
-    XOR
+    XOR,
+    XNOR
 }LogicGateType;
 
 struct Dataset{
@@ -30,12 +31,36 @@ struct Dataset{
         this->output_vectors = nullptr;
     }
 
-    FloatMatrix2D &get_inputs(int sample_number){
-        return this->input_vectors[sample_number];
+    Dataset(const Dataset &ds){
+        this->sample_count = ds.sample_count;
+        this->inputs_per_sample = ds.inputs_per_sample;
+        this->outputs_per_sample = ds.outputs_per_sample;
+        
+        this->input_vectors = new FloatMatrix2D[sample_count];
+        this->output_vectors = new FloatMatrix2D[sample_count];
+
+        for(int i = 0; i < sample_count; i++){
+            this->input_vectors[i] = ds.input_vectors[i];
+            this->output_vectors[i] = ds.output_vectors[i];
+        }
     }
 
-    FloatMatrix2D &get_outputs(int sample_number){
-        return this->output_vectors[sample_number];
+    void operator=(const Dataset &ds){
+        this->sample_count = ds.sample_count;
+        this->inputs_per_sample = ds.inputs_per_sample;
+        this->outputs_per_sample = ds.outputs_per_sample;
+        
+        delete[] this->input_vectors;
+        delete[] this->output_vectors;
+        
+        this->input_vectors = new FloatMatrix2D[sample_count];
+        this->output_vectors = new FloatMatrix2D[sample_count];
+
+        for(int i = 0; i < sample_count; i++){
+            this->input_vectors[i] = ds.input_vectors[i];
+            this->output_vectors[i] = ds.output_vectors[i];
+        }
+
     }
 
     Dataset(LogicGateType gate_type, int var_count){
@@ -84,12 +109,22 @@ struct Dataset{
                 case NOT:
                     output_vectors[0][0,0] = !input_vectors[0][0, 0]; // only one input and output
                 break;
-                case XOR:
+                case XOR:{
+
                     int true_count = 0;
+                    for(int j = 0; j < var_count; j++)
+                    if(input_vectors[i][j, 0] == 1)
+                    true_count++;
+                    output_vectors[i][0, 0] = true_count % 2;
+                }
+                    break;
+                case XNOR:{
+                    int true_count = 1;
                     for(int j = 0; j < var_count; j++)
                         if(input_vectors[i][j, 0] == 1)
                             true_count++;
-                    output_vectors[i][0, 0] = true_count % 2;
+                    output_vectors[i][0,0] = true_count % 2;
+                }
                 break;
             }
     }

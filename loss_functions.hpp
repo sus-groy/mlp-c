@@ -23,75 +23,63 @@ float bce_slope_wrt_pred(float true_label, float prediction);
 // MUST NORMALISE BY DIVIDING BY BATCH SIZE
 
 
-float mse_loss(Dataset &ds, FloatMatrix2D &actual_output_vector){
-    if(ds.get_outputs(0).rows != actual_output_vector.rows){
+float mse_loss(FloatMatrix2D &true_labels, FloatMatrix2D &predictions){
+    if(true_labels.rows != predictions.rows){
         throw std::runtime_error("True labels' and predictions' vector lengths don't match.\n");
     }
 
-    float total_error = 0.0f;
+    float sample_total_error = 0.0f;
 
-    for(int sample = 0; sample < ds.sample_count; sample++){
-        float sample_total_error = 0.0f;
-        for(int i = 0; i < ds.output_vectors[0].rows; i++){  // number of output values is constant ( == number of neurons in last layer)
-            float err = ds.output_vectors[sample][i, 0] - actual_output_vector[i, 0];
-            sample_total_error += err * err;
-        }
-        total_error += sample_total_error / ds.output_vectors[0].rows;
+    for(int i = 0; i < true_labels.rows; i++){  // number of output values is constant ( == number of neurons in last layer)
+        float err = true_labels[i, 0] - predictions[i, 0];
+        sample_total_error += err * err;
     }
-    return total_error / ds.sample_count;
+    return sample_total_error / true_labels.rows;
 }
 
 float mse_slope_wrt_pred(float true_label, float prediction){
     return 2 * (prediction - true_label);
 }
 
-float mae_loss(Dataset &ds, FloatMatrix2D &actual_output_vector){
-    if(ds.get_outputs(0).rows != actual_output_vector.rows){
+float mae_loss(FloatMatrix2D &true_labels, FloatMatrix2D &predictions){
+    if(true_labels.rows != predictions.rows){
         throw std::runtime_error("True labels' and predictions' vector lengths don't match.\n");
     }
 
-    float total_error = 0.0f;
+    float sample_total_error = 0.0f;
 
-    for(int sample = 0; sample < ds.sample_count; sample++){
-        float sample_total_error = 0.0f;
-        for(int i = 0; i < ds.output_vectors[0].rows; i++){  // number of output values is constant ( == number of neurons in last layer)
-            float err = ds.output_vectors[sample][i, 0] - actual_output_vector[i, 0];
-            sample_total_error += err;
-        }
-        total_error += sample_total_error / ds.output_vectors[0].rows;
+    for(int i = 0; i < true_labels.rows; i++){  // number of output values is constant ( == number of neurons in last layer)
+        float err = true_labels[i, 0] - predictions[i, 0];
+        sample_total_error += fabs(err);
     }
-    return total_error / ds.sample_count;
+    return sample_total_error / true_labels.rows;
 }
 
 float mae_slope_wrt_pred(float true_label, float prediction){
     return prediction > true_label ? 1.0f : -1.0f;
 }
 
-float bce_loss(Dataset &ds, FloatMatrix2D &actual_output_vector){
-    if(ds.get_outputs(0).rows != actual_output_vector.rows){
+float bce_loss(FloatMatrix2D &true_labels, FloatMatrix2D &predictions){
+    if(true_labels.rows != predictions.rows){
         throw std::runtime_error("True labels' and predictions' vector lengths don't match.\n");
     }
 
-    float total_error = 0.0f;
+    float sample_total_error = 0.0f;
 
-    for(int sample = 0; sample < ds.sample_count; sample++){
-        float sample_total_error = 0.0f;
-        for(int i = 0; i < ds.output_vectors[0].rows; i++){  // number of output values is constant ( == number of neurons in last layer)
-            float true_label = ds.output_vectors[0][i, 0];
-            float predicted = actual_output_vector[i, 0];
-            sample_total_error += true_label * log(predicted) + (1 - true_label) * log(1 - predicted);
-        }
-        total_error += sample_total_error / ds.output_vectors[0].rows;
+    for(int i = 0; i < true_labels.rows; i++){  // number of output values is constant ( == number of neurons in last layer)
+        float true_label = true_labels[i, 0];
+        float predicted = predictions[i, 0];
+        sample_total_error += true_label * log(predicted) + (1 - true_label) * log(1 - predicted);
     }
-    return total_error / ds.sample_count;
+    return sample_total_error / true_labels.rows;
 }
 
 float bce_slope_wrt_pred(float true_label, float prediction){
-    return (true_label - prediction) / (prediction * (1 - prediction));
+    return (prediction - true_label) / (prediction * (1 - prediction));
 }
 
 
-typedef float (*LossFunction)(Dataset &ds, FloatMatrix2D &predictions); 
+typedef float (*LossFunction)(FloatMatrix2D &true_labels, FloatMatrix2D &predictions); 
 
 LossFunction get_loss_fn(LossFuncType loss_fn_type){
     
